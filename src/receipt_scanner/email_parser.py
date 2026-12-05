@@ -105,6 +105,17 @@ def _parse_amazon_items(body: str) -> List[tuple[str, int]]:
     return items
 
 
+def _parse_amazon_total_amount(body: str) -> int:
+    """Amazon 注文確認メールの合計金額を抽出する（1メール内に複数注文がある場合は合算）"""
+    matches = re.findall(
+        r"(?:^|\n)\s*(?:ご請求額|注文合計|合計)\s*[：:\s]+\s*[￥¥]?\s*([\d,]+)\s*(?:JPY|円)?",
+        body,
+    )
+    if matches:
+        return sum(int(m.replace(",", "")) for m in matches)
+    return _parse_amount(body)
+
+
 def _parse_rakuten_items(body: str) -> List[tuple[str, int]]:
     """楽天市場の注文確認メールから (商品名, 金額) のリストを抽出する"""
     lines = [line.strip() for line in body.splitlines() if line.strip()]
@@ -132,6 +143,7 @@ class EmailShopRule:
     subject_keywords: tuple[str, ...] = ()
     default_category: str = ""
     item_parser: Callable[[str], List[tuple[str, int]]] | None = None
+    amount_parser: Callable[[str], int] | None = None
 
 
 SHOP_RULES: List[EmailShopRule] = [
@@ -141,6 +153,7 @@ SHOP_RULES: List[EmailShopRule] = [
         sender_keywords=("amazon.co.jp",),
         subject_keywords=("amazon",),
         item_parser=_parse_amazon_items,
+        amount_parser=_parse_amazon_total_amount,
     ),
     EmailShopRule(
         store_name="楽天市場",
@@ -181,7 +194,11 @@ def parse_email_to_receipts(msg: "GmailMessage") -> List[ReceiptData]:
 
     rule = _match_shop_rule(msg.sender, msg.subject)
     store_name = _parse_store_name(msg.sender, rule)
-    total_amount = _parse_amount(msg.body)
+    total_amount = (
+        rule.amount_parser(msg.body)
+        if rule and rule.amount_parser
+        else _parse_amount(msg.body)
+    )
     default_category = rule.default_category if rule else ""
 
     items: List[tuple[str, int]] = (
