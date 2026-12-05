@@ -35,6 +35,35 @@ class TestEmailParserAndModels(unittest.TestCase):
             restored = PendingReceipt.model_validate_json(pending.model_dump_json())
             self.assertEqual(restored.data.category, "")
 
+    def test_amazon_multiple_orders_in_single_email(self):
+        msg = GmailMessage(
+            message_id="msg_amazon_multi",
+            subject="注文済み: 「EQZ 骨伝導イヤホン...」とさらに1点の商品",
+            sender="Amazon.co.jp <auto-confirm@amazon.co.jp>",
+            date="Tue, 01 Dec 2026 19:16:00 +0900",
+            body=(
+                "注文番号\n249-1721451-9403844\n\n"
+                "* EQZ 骨伝導イヤホン\n"
+                "  数量: 1\n"
+                "  2375 JPY\n\n"
+                "合計\n"
+                "2327 JPY\n\n"
+                "注文番号\n249-4739747-1051867\n\n"
+                "* キングコーポレーション 2027年 カレンダー\n"
+                "  数量: 1\n"
+                "  1073 JPY\n\n"
+                "合計\n"
+                "1073 JPY\n"
+            ),
+        )
+        receipts = parse_email_to_receipts(msg)
+        self.assertEqual(len(receipts), 3)
+        self.assertEqual(receipts[0].total_amount, 2375)
+        self.assertEqual(receipts[1].total_amount, 1073)
+        self.assertEqual(receipts[2].total_amount, -48)
+        self.assertEqual(receipts[2].memo, "ポイント・割引・送料等調整")
+        self.assertEqual(sum(r.total_amount for r in receipts), 3400)
+
     def test_rakuten_payment_amount(self):
         msg = GmailMessage(
             message_id="msg_rakuten_1",
